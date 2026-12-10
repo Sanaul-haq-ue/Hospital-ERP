@@ -27,7 +27,7 @@ class PermissionSeeder extends Seeder
             
             // Doctors Section
             
-            
+            ////////////////////// Appointments Section
             // Appointments
             // [
             //     'name' => 'appointments.view',
@@ -105,7 +105,7 @@ class PermissionSeeder extends Seeder
                 'display_name' => 'Delete Doctor Appointment Configurations',
             ],
 
-            // HR Section
+            ////////////////////// HR Section
             // Departments
             [
                 'name' => 'dept.view',
@@ -184,7 +184,86 @@ class PermissionSeeder extends Seeder
                 'display_name' => 'Delete Shift',
             ],
 
-            // Administration Section
+            ////////////////////// Leave Section
+            // Leave Types
+            [
+                'name' => 'leaveType.view',
+                'module' => 'leaveType',
+                'action' => 'view',
+                'display_name' => 'View Leave Types',
+            ],
+            [
+                'name' => 'leaveType.create',
+                'module' => 'leaveType',
+                'action' => 'create',
+                'display_name' => 'Create Leave Types',
+            ],
+            [
+                'name' => 'leaveType.edit',
+                'module' => 'leaveType',
+                'action' => 'edit',
+                'display_name' => 'Edit Leave Types',
+            ],
+            [
+                'name' => 'leaveType.delete',
+                'module' => 'leaveType',
+                'action' => 'delete',
+                'display_name' => 'Delete Leave Types',
+            ],
+
+            // Leave Policies
+            [
+                'name' => 'leavePolicy.view',
+                'module' => 'leavePolicy',
+                'action' => 'view',
+                'display_name' => 'View Leave Policies',
+            ],
+            [
+                'name' => 'leavePolicy.create',
+                'module' => 'leavePolicy',
+                'action' => 'create',
+                'display_name' => 'Create Leave Policies',
+            ],
+            [
+                'name' => 'leavePolicy.edit',
+                'module' => 'leavePolicy',
+                'action' => 'edit',
+                'display_name' => 'Edit Leave Policies',
+            ],
+            [
+                'name' => 'leavePolicy.delete',
+                'module' => 'leavePolicy',
+                'action' => 'delete',
+                'display_name' => 'Delete Leave Policies',
+            ],
+
+            // Apply for Leave
+            [
+                'name' => 'leaveApply.view',
+                'module' => 'leaveApply',
+                'action' => 'view',
+                'display_name' => 'View Leave Applications',
+            ],
+            [
+                'name' => 'leaveApply.create',
+                'module' => 'leaveApply',
+                'action' => 'create',
+                'display_name' => 'Create Leave Applications',
+            ],
+            [
+                'name' => 'leaveApply.edit',
+                'module' => 'leaveApply',
+                'action' => 'edit',
+                'display_name' => 'Edit Leave Applications',
+            ],
+            [
+                'name' => 'leaveApply.delete',
+                'module' => 'leaveApply',
+                'action' => 'delete',
+                'display_name' => 'Delete Leave Applications',
+            ],
+
+            ////////////////////// Administration Section
             // Users
             [
                 'name' => 'users.view',

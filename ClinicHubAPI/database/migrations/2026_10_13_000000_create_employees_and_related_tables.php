@@ -16,6 +16,10 @@ return new class extends Migration
             $table->date('date_of_birth')->nullable();
             $table->string('phone', 30);
             $table->string('email')->unique();
+
+            $table->foreignId('user_id')->nullable()->constrained('users')->nullOnDelete();
+            $table->unique('user_id');
+
             $table->text('address')->nullable();
             $table->string('city')->nullable();
             $table->string('district')->nullable();

@@ -16,6 +16,10 @@ export default function Employee() {
     const [loadingEmployees, setLoadingEmployees] = useState(true);
     const [employeeLoadError, setEmployeeLoadError] = useState("");
     const [errors, setErrors] = useState({});
+    const [users, setUsers] = useState([]);
+    const [selectedEditUserId, setSelectedEditUserId] = useState("");
+    const [loadingUsers, setLoadingUsers] = useState(true);
+    const [userLoadError, setUserLoadError] = useState("");
     const [departments, setDepartments] = useState([]);
     const [shifts, setShifts] = useState([]);
     const [selectedShiftId, setSelectedShiftId] = useState("");
@@ -70,8 +74,23 @@ export default function Employee() {
             }
         };
 
+        const fetchUsers = async () => {
+            try {
+                const response = await api.get("/employees/user-options");
+                setUsers(response.data);
+                setUserLoadError("");
+            } catch (error) {
+                const message = error.response?.data?.message || "Could not load active users.";
+                setUserLoadError(message);
+                toast.error(message);
+            } finally {
+                setLoadingUsers(false);
+            }
+        };
+
         fetchDepartments();
         fetchShifts();
+        fetchUsers();
         fetchEmployees();
     }, [fetchEmployees]);
 
@@ -210,6 +229,7 @@ export default function Employee() {
         const data = new FormData(form);
         data.set('dept_id', selectedDepartmentId);
         data.set('shift_id', selectedShiftId);
+        data.set('user_id', selectedEditUserId);
         if (!data.has('is_doctor')) data.set('is_doctor', '0');
         setSaving(true);
         setErrors({});
@@ -359,7 +379,7 @@ export default function Employee() {
                                                     <span className="material-symbols-outlined" style={{ fontSize: "20px" }}>visibility</span>
                                                 </button>
                                                 {hasPermission("employee.edit") && (
-                                                    <button type="button" className="icon-btn" title="Edit Employee" aria-label={`Edit ${employee.full_name}`} data-bs-toggle="modal" data-bs-target="#editEmployeeModal" onClick={() => { setSelectedEmployee(employee); setPhotoPreview(employee.profile_photo_path ? `${api.defaults.baseURL.replace(/\/api\/?$/, "")}/assets/user/img/${encodeURIComponent(employee.profile_photo_path)}` : ""); setSelectedDepartment(employee.department ? `${employee.department.department_code} - ${employee.department.name}` : ""); setSelectedDepartmentId(String(employee.dept_id || "")); setSelectedShiftId(String(employee.shift_id || "")); setEducationEntries((employee.educations || []).map((item) => item.id)); if (!employee.educations?.length) setEducationEntries([0]); setExperienceEntries((employee.experiences || []).map((item) => item.id)); if (!employee.experiences?.length) setExperienceEntries([0]); setErrors({}); }}>
+                                                    <button type="button" className="icon-btn" title="Edit Employee" aria-label={`Edit ${employee.full_name}`} data-bs-toggle="modal" data-bs-target="#editEmployeeModal" onClick={() => { setSelectedEmployee(employee); setSelectedEditUserId(String(employee.user_id ?? "")); setPhotoPreview(employee.profile_photo_path ? `${api.defaults.baseURL.replace(/\/api\/?$/, "")}/assets/user/img/${encodeURIComponent(employee.profile_photo_path)}` : ""); setSelectedDepartment(employee.department ? `${employee.department.department_code} - ${employee.department.name}` : ""); setSelectedDepartmentId(String(employee.dept_id || "")); setSelectedShiftId(String(employee.shift_id || "")); setEducationEntries((employee.educations || []).map((item) => item.id)); if (!employee.educations?.length) setEducationEntries([0]); setExperienceEntries((employee.experiences || []).map((item) => item.id)); if (!employee.experiences?.length) setExperienceEntries([0]); setErrors({}); }}>
                                                         <span className="material-symbols-outlined" style={{ fontSize: "20px" }}>edit</span>
                                                     </button>
                                                 )}
@@ -489,8 +509,29 @@ export default function Employee() {
                                     </div>
                                 </section>
 
-                                {/* <!-- Section 2: Professional Info --> */}
+                                {/* <!-- Section 2: Syncronize with User table --> */}
                                 <section className="form-section accent-secondary">
+                                    <h4 className="form-section-title"><span className="material-symbols-outlined text-secondary-tok" style={{ fontSize: "20px" }}>work</span>Combined Information</h4>
+                                    <div className="row g-lg">
+                                        <div className="col-12 col-sm-6 d-flex flex-column gap-1">
+                                            <label className="form-label-tok">Select a User <span className="text-muted">( Optional )</span></label>
+                                            <select className="form-select-tok" id="userId" name="user_id">
+                                                <option value="">
+                                                    {loadingUsers ? "Loading users..." : userLoadError ? "Could not load users" : users.length ? "Select User" : "No active users available"}
+                                                </option>
+                                                {users.map((user) => (
+                                                    <option key={user.id} value={user.id}>
+                                                        {`${user.first_name} ${user.last_name || ""}`.trim()} - {user.email}
+                                                    </option>
+                                                ))}
+                                            </select>
+                                            {getFieldError("user_id") && <small className="text-danger" role="alert">{getFieldError("user_id")}</small>}
+                                        </div>
+                                    </div>
+                                </section>
+
+                                {/* <!-- Section 3: Professional Info --> */}
+                                <section className="form-section accent-primary">
                                     <h4 className="form-section-title"><span className="material-symbols-outlined text-secondary-tok" style={{ fontSize: "20px" }}>work</span>Professional Details</h4>
                                     <div className="row g-md">
                                         <div className="col-12 col-md-6 d-flex flex-column gap-1">
@@ -587,7 +628,7 @@ export default function Employee() {
                                             <label className="form-label-tok">BMDC / License Reg. No <span className="required-star">*</span></label>
                                             <input type="text" className="form-control-tok" name="license_number" placeholder="REG-123456" required />
                                         </div>
-                                        
+
                                         <div className="col-12 d-flex flex-column gap-1">
                                             <label className="form-label-tok">Memberships</label>
                                             <input type="text" className="form-control-tok" name="memberships" placeholder="e.g. AMA, ACP (comma separated)" />
@@ -595,8 +636,8 @@ export default function Employee() {
                                     </div>
                                 </section>
 
-                                {/* <!-- Section 3: Education (multi-entry) --> */}
-                                <section className="form-section accent-primary-fixed">
+                                {/* <!-- Section 4: Education (multi-entry) --> */}
+                                <section className="form-section accent-secondary-fixed">
                                     <div className="d-flex align-items-center justify-content-between mb-md">
                                         <h4 className="form-section-title mb-0"><span className="material-symbols-outlined" style={{ fontSize: "20px", color: "var(--on-primary-fixed-variant)" }}>school</span>Education</h4>
                                         <button className="btn-tok btn-text-tok" type="button" onClick={() => addEntry(setEducationEntries)}>
@@ -614,8 +655,8 @@ export default function Employee() {
                                     </div>
                                 </section>
 
-                                {/* <!-- Section 4: Experience (multi-entry) --> */}
-                                <section className="form-section accent-secondary-fixed">
+                                {/* <!-- Section 5: Experience (multi-entry) --> */}
+                                <section className="form-section accent-primary-fixed">
                                     <div className="d-flex align-items-center justify-content-between mb-md">
                                         <h4 className="form-section-title mb-0"><span className="material-symbols-outlined" style={{ fontSize: "20px", color: "var(--on-secondary-fixed-variant)" }}>history</span>Experience</h4>
                                         <button className="btn-tok btn-text-tok" type="button" style={{ color: "var(--secondary)" }} onClick={() => addEntry(setExperienceEntries)}>
@@ -638,8 +679,8 @@ export default function Employee() {
                                     </div>
                                 </section>
 
-                                {/* Section 5: Employee documents */}
-                                <section className="form-section accent-primary-fixed">
+                                {/* Section 6: Employee documents */}
+                                <section className="form-section accent-secondary-fixed">
                                     <h4 className="form-section-title"><span className="material-symbols-outlined text-primary-tok" style={{ fontSize: "20px" }}>description</span>Documents</h4>
                                     <div className="row g-md">
                                         <div className="col-12 col-md-4 d-flex flex-column gap-1">
@@ -702,7 +743,8 @@ export default function Employee() {
                                                 <div className="col-12 col-sm-6 d-flex flex-column gap-1" key={name}>
                                                     <label className="form-label-tok">{label}</label>
                                                     {name === 'bio' ? <textarea className="form-control-tok" name={name} defaultValue={value || ''} /> :
-                                                        <input className="form-control-tok" name={name} type={name === 'date_of_birth' ? 'date' : 'text'} defaultValue={value || ''} />}
+                                                        <input className="form-control-tok" name={name} type={name === 'date_of_birth' ? 'date' : 'text'} defaultValue={value || ''} onChange={["email", "phone"].includes(name) ? () => setErrors((current) => ({ ...current, [name]: undefined })) : undefined} />}
+                                                    {getFieldError(name) && <small className="text-danger" role="alert">{getFieldError(name)}</small>}
                                                 </div>
                                             )}
                                             <div className="col-12 col-sm-6 d-flex flex-column gap-1">
@@ -726,7 +768,41 @@ export default function Employee() {
                                     </div>
                                 </div>
                                 </section>
+                                {/* <!-- Section 2: Syncronize with User table --> */}
                                 <section className="form-section accent-secondary">
+                                    <h4 className="form-section-title"><span className="material-symbols-outlined text-secondary-tok" style={{ fontSize: "20px" }}>work</span>Combined Information</h4>
+                                    <div className="row g-lg">
+                                        <div className="col-12 col-sm-6 d-flex flex-column gap-1">
+                                            <label className="form-label-tok" htmlFor="editUserId">Select a User <span className="text-muted">( Optional )</span></label>
+                                            <select
+                                                className="form-select-tok"
+                                                id="editUserId"
+                                                name="user_id"
+                                                value={selectedEditUserId}
+                                                onChange={(event) => {
+                                                    setSelectedEditUserId(event.target.value);
+                                                    setErrors((current) => ({
+                                                        ...current,
+                                                        user_id: undefined,
+                                                        email: undefined,
+                                                        phone: undefined,
+                                                    }));
+                                                }}
+                                            >
+                                                <option value="">
+                                                    {loadingUsers ? "Loading users..." : userLoadError ? "Could not load users" : users.length ? "Select User" : "No active users available"}
+                                                </option>
+                                                {users.map((user) => (
+                                                    <option key={user.id} value={user.id}>
+                                                        {`${user.first_name} ${user.last_name || ""}`.trim()} - {user.email}
+                                                    </option>
+                                                ))}
+                                            </select>
+                                            {getFieldError("user_id") && <small className="text-danger" role="alert">{getFieldError("user_id")}</small>}
+                                        </div>
+                                    </div>
+                                </section>
+                                <section className="form-section accent-primary">
                                     <h4 className="form-section-title">Professional Details</h4>
                                     <div className="row g-md">
                                         <div className="col-12 col-md-6">
@@ -768,15 +844,15 @@ export default function Employee() {
                                                 </div>
                                             )}
                                     </div></section>
-                                <section className="form-section accent-primary-fixed">
+                                <section className="form-section accent-secondary-fixed">
                                     <div className="d-flex align-items-center justify-content-between mb-md"><h4 className="form-section-title mb-0">Education</h4><button className="btn-tok btn-text-tok" type="button" onClick={() => addEntry(setEducationEntries)}><span className="material-symbols-outlined" style={{ fontSize: 18 }}>add</span> Add Education</button></div>
                                     <div className="d-flex flex-column gap-sm">{educationEntries.map((entry, index) => { const item = selectedEmployee.educations?.find((record) => record.id === entry); return <div className="multi-entry-row employee-edit-education-row" key={entry}><input className="form-control-tok" name={`education[${index}][degree]`} defaultValue={item?.degree || ''} placeholder="Degree (e.g. MBBS)" /><input className="form-control-tok" name={`education[${index}][institution]`} defaultValue={item?.institution || ''} placeholder="Institution" /><input className="form-control-tok" name={`education[${index}][year]`} defaultValue={item?.year || ''} placeholder="Year" /><input className="form-control-tok" name={`education[${index}][description]`} defaultValue={item?.description || ''} placeholder="Description" /><button type="button" className="multi-entry-remove" onClick={() => setEducationEntries((entries) => entries.filter((row) => row !== entry))}><span className="material-symbols-outlined">delete</span></button></div>; })}{educationEntries.length === 0 && <input type="hidden" name="education[0][degree]" value="" />}</div>
                                 </section>
-                                <section className="form-section accent-secondary-fixed">
+                                <section className="form-section accent-primary-fixed">
                                     <div className="d-flex align-items-center justify-content-between mb-md"><h4 className="form-section-title mb-0">Experience</h4><button className="btn-tok btn-text-tok" type="button" style={{ color: 'var(--secondary)' }} onClick={() => addEntry(setExperienceEntries)}><span className="material-symbols-outlined" style={{ fontSize: 18 }}>add</span> Add Experience</button></div>
                                     <div className="d-flex flex-column gap-sm">{experienceEntries.map((entry, index) => { const item = selectedEmployee.experiences?.find((record) => record.id === entry); return <div className="multi-entry-row employee-edit-experience-row" key={entry}><input className="form-control-tok" name={`experience[${index}][workplace]`} defaultValue={item?.workplace || ''} placeholder="Hospital / Clinic" /><input className="form-control-tok" name={`experience[${index}][position]`} defaultValue={item?.position || ''} placeholder="Position" /><input className="form-control-tok" type="date" name={`experience[${index}][start_date]`} defaultValue={item?.start_date?.slice(0, 10) || ''} /><div className="d-flex flex-column gap-1"><input className="form-control-tok" type="date" name={`experience[${index}][end_date]`} defaultValue={item?.end_date?.slice(0, 10) || ''} placeholder="End date" /><label className="d-flex align-items-center gap-2 text-label-md text-on-surface-variant-tok"><input type="hidden" name={`experience[${index}][currently_working]`} value="0" /><input type="checkbox" name={`experience[${index}][currently_working]`} value="1" defaultChecked={Boolean(item?.currently_working)} /> Currently working</label></div><button type="button" className="multi-entry-remove" onClick={() => setExperienceEntries((entries) => entries.filter((row) => row !== entry))}><span className="material-symbols-outlined">delete</span></button></div>; })}{experienceEntries.length === 0 && <input type="hidden" name="experience[0][workplace]" value="" />}</div>
                                 </section>
-                                <section className="form-section accent-primary-fixed">
+                                <section className="form-section accent-secondary-fixed">
                                     <h4 className="form-section-title"><span className="material-symbols-outlined text-primary-tok" style={{ fontSize: "20px" }}>description</span>Documents</h4>
                                     <div className="row g-md">
                                         {[

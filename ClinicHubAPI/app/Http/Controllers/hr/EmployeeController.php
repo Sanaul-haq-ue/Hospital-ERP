@@ -9,6 +9,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 
 class EmployeeController extends Controller
@@ -47,16 +48,39 @@ class EmployeeController extends Controller
             ->get();
     }
 
+    public function userOptions(Request $request)
+    {
+        $user = $request->user();
+        $canView = $user->role_id === 1 || ($user->role
+            && $user->role->permissions()
+                ->whereIn('name', ['employee.view', 'employee.create', 'employee.edit'])
+                ->exists());
+
+        abort_unless($canView, 403, 'You do not have permission to view users.');
+
+        return User::query()
+            ->where('is_active', true)
+            ->orderBy('first_name')
+            ->orderBy('last_name')
+            ->get(['id', 'first_name', 'last_name', 'email']);
+    }
+
     public function store(Request $request)
     {
         $this->checkPermission($request->user(), 'employee.create');
 
-        $validated = $request->validate([
+        $validator = Validator::make($request->all(), [
             'name' => 'required|string|max:255',
             'gender' => 'required|in:male,female,other',
             'date_of_birth' => 'nullable|date',
             'phone' => 'required|string|size:11|unique:employees,phone|regex:/^01[3-9]\d{8}$/',
             'email' => 'required|email|max:255|unique:employees,email',
+            'user_id' => [
+                'nullable',
+                'integer',
+                Rule::exists('users', 'id')->where('is_active', true),
+                Rule::unique('employees', 'user_id'),
+            ],
             'address' => 'nullable|string|max:1000',
 
             'city' => 'nullable|string|max:100',
@@ -92,7 +116,31 @@ class EmployeeController extends Controller
             'experience.*.end_date' => 'nullable|date',
             'experience.*.currently_working' => 'nullable|boolean',
 
+        ], [
+            'user_id.exists' => 'The selected user account is not active or does not exist.',
+            'user_id.unique' => 'This user is already linked to an employee.',
         ]);
+
+        $validator->after(function ($validator) use ($request) {
+            $userId = $request->input('user_id');
+            if (!$userId || $validator->errors()->has('user_id')) {
+                return;
+            }
+
+            $user = User::find($userId);
+            if (!$user) {
+                return;
+            }
+
+            if ($request->input('email') !== $user->email) {
+                $validator->errors()->add('email', "Email does not match the selected user's account information.");
+            }
+            if ($request->input('phone') !== $user->phone) {
+                $validator->errors()->add('phone', "Phone number does not match the selected user's account information.");
+            }
+        });
+
+        $validated = $validator->validate();
 
         $employee = DB::transaction(function () use ($request, $validated) {
             $employeeData = collect($validated)->except([
@@ -160,12 +208,18 @@ class EmployeeController extends Controller
     {
         $this->checkPermission($request->user(), 'employee.edit');
         $employee = Employee::findOrFail($id);
-        $validated = $request->validate([
+        $validator = Validator::make($request->all(), [
             'name' => 'required|string|max:255',
             'gender' => 'required|in:male,female,other',
             'date_of_birth' => 'nullable|date',
             'phone' => ['required','string','size:11','regex:/^01[3-9]\\d{8}$/',Rule::unique('employees','phone')->ignore($id)],
             'email' => ['required','email','max:255',Rule::unique('employees','email')->ignore($id)],
+            'user_id' => [
+                'nullable',
+                'integer',
+                Rule::exists('users', 'id')->where('is_active', true),
+                Rule::unique('employees', 'user_id')->ignore($employee->id),
+            ],
             'address' => 'nullable|string|max:1000',
 
             'city' => 'nullable|string|max:100',
@@ -189,7 +243,31 @@ class EmployeeController extends Controller
             'other_document' => 'nullable|file|mimes:pdf|max:100',
             'education' => 'nullable|array','education.*.degree' => 'nullable|string|max:255','education.*.institution' => 'nullable|string|max:255','education.*.year' => 'nullable|string|max:10','education.*.description' => 'nullable|string|max:2000',
             'experience' => 'nullable|array','experience.*.workplace' => 'nullable|string|max:255','experience.*.position' => 'nullable|string|max:255','experience.*.start_date' => 'nullable|date','experience.*.end_date' => 'nullable|date','experience.*.currently_working' => 'nullable|boolean',
+        ], [
+            'user_id.exists' => 'The selected user account is not active or does not exist.',
+            'user_id.unique' => 'This user is already linked to another employee.',
         ]);
+
+        $validator->after(function ($validator) use ($request) {
+            $userId = $request->input('user_id');
+            if (!$userId || $validator->errors()->has('user_id')) {
+                return;
+            }
+
+            $user = User::find($userId);
+            if (!$user) {
+                return;
+            }
+
+            if ($request->input('email') !== $user->email) {
+                $validator->errors()->add('email', "Email does not match the selected user's account information.");
+            }
+            if ($request->input('phone') !== $user->phone) {
+                $validator->errors()->add('phone', "Phone number does not match the selected user's account information.");
+            }
+        });
+
+        $validated = $validator->validate();
         $replacedFiles = [];
         $validated['is_doctor'] = $validated['is_doctor'] ?? 0;
         DB::transaction(function () use ($request, $validated, $employee, &$replacedFiles) {

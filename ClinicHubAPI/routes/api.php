@@ -12,6 +12,8 @@ use App\Http\Controllers\hr\EmployeeController;
 use App\Http\Controllers\hr\ShiftController;
 use App\Http\Controllers\appointment\ConfigurationController;
 use App\Http\Controllers\appointment\AppointmentTypeController;
+use App\Http\Controllers\leave\TypePoliciesController;
+use App\Http\Controllers\leave\LeaveApplyController;
 
 
 Route::post('/login',[AuthController::class,'login'])->middleware('throttle:20,1');
@@ -40,6 +42,7 @@ Route::middleware('auth:sanctum')->group(function(){
         Route::get('/dept',[DeptController::class,'index']);
 
         Route::get('/employees', [EmployeeController::class, 'index']);
+        Route::get('/employees/user-options', [EmployeeController::class, 'userOptions']);
 
         Route::get('/shifts', [ShiftController::class, 'index']);
         Route::get('/shifts/employee-options', [ShiftController::class, 'employeeOptions']);
@@ -47,7 +50,13 @@ Route::middleware('auth:sanctum')->group(function(){
         Route::get('/appointment-types', [AppointmentTypeController::class, 'index']);
 
         Route::get('/configurations', [ConfigurationController::class, 'index']);
-        
+        Route::get('/leave-types', [TypePoliciesController::class, 'index']);
+
+        Route::get('/leave-apply', [LeaveApplyController::class, 'index']);
+        Route::get('/leave-apply/years', [LeaveApplyController::class, 'years']);
+        Route::get('/leave-apply/{applicationId}/attachments/{attachmentNumber}', [LeaveApplyController::class, 'downloadAttachment'])
+            ->whereNumber('attachmentNumber');
+
     });
 
     // Write routes: 10 requests per minute
@@ -80,6 +89,15 @@ Route::middleware('auth:sanctum')->group(function(){
 
         Route::post('/configurations/store', [ConfigurationController::class, 'store']);
         Route::post('/configurations/update/{id}', [ConfigurationController::class, 'update']);
+
+        Route::post('/leave-types/store', [TypePoliciesController::class, 'store']);
+        Route::put('/leave-types/update/{id}', [TypePoliciesController::class, 'update']);
+
+        Route::post('/leave-apply/store', [LeaveApplyController::class, 'store']);
+        Route::post('/leave-apply/{applicationId}/update', [LeaveApplyController::class, 'update']);
+        Route::post('/leave-apply/{applicationId}/cancel-request', [LeaveApplyController::class, 'requestCancellation']);
+
+
     });
 
     

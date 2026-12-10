@@ -305,19 +305,20 @@ export default function Navbar({ collapsed }) {
                             <NavLink to="/leave/leave-applications" className={({ isActive }) => `nav-sublink ${isActive ? "active" : ""}`} >
                                 Leave Applications
                             </NavLink>
-                            <NavLink to="/leave/apply-for-leave" className={({ isActive }) => `nav-sublink ${isActive ? "active" : ""}`} >
-                                Apply for Leave
-                            </NavLink>
-                            <NavLink to="/leave/leave-requests" className={({ isActive }) => `nav-sublink ${isActive ? "active" : ""}`} >
-                                My Leave Requests
-                            </NavLink>
+                            {hasPermission("leaveApply.view") && (
+                                <NavLink to="/leave/apply-for-leave" className={({ isActive }) => `nav-sublink ${isActive ? "active" : ""}`} >
+                                    Apply for Leave
+                                </NavLink>
+                            )}
                             <NavLink to="/leave/leave-balance" className={({ isActive }) => `nav-sublink ${isActive ? "active" : ""}`} >
                                 Leave Balance
                             </NavLink>
-                            <NavLink to="/leave/leave-types" className={({ isActive }) => `nav-sublink ${isActive ? "active" : ""}`} >
-                                Leave Types & Policies
-                            </NavLink>
-                            
+                            {hasPermission("leaveType.view") && (
+                                <NavLink to="/leave/leave-types" className={({ isActive }) => `nav-sublink ${isActive ? "active" : ""}`} >
+                                    Leave Types & Policies
+                                </NavLink>
+                            )}
+
 
                         </div>
                     </div>

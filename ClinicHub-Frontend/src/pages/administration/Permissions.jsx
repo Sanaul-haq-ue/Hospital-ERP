@@ -99,6 +99,27 @@ export default function Permissions() {
             section: null,
         },
 
+        //////////////////// Leave Section //////////////////////
+        {
+            name: 'leaveType',
+            label: 'Leave Type',
+            icon: 'group',
+            section: 'Leave Management',
+            sectionIcon: 'admin_panel_settings',
+        },
+        {
+            name: 'leavePolicy',
+            label: 'Leave Policies',
+            icon: 'rule',
+            section: null,
+        },
+        {
+            name: 'leaveApply',
+            label: 'Apply for Leave',
+            icon: 'rule',
+            section: null,
+        },
+
         //////////////////// User Section //////////////////////
         {
             name: 'users',
@@ -471,7 +492,7 @@ export default function Permissions() {
 
     return (
         <>
-            <div className="container-fluid px-3 px-md-4">
+            <div className="permissions-page container-fluid px-3 px-md-4">
 
                 {/* Page Header */}
                 <div className="d-flex flex-column flex-md-row justify-content-between align-items-md-end gap-3 mb-4">

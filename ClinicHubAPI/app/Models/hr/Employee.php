@@ -14,7 +14,7 @@ class Employee extends Model
     use SoftDeletes;
 
     protected $fillable = [
-        'employee_code', 'full_name', 'gender', 'date_of_birth', 'phone', 'email',
+        'employee_code', 'full_name', 'gender', 'date_of_birth', 'phone', 'email', 'user_id',
         'address', 'city', 'district', 'zip_code', 'bio', 'dept_id', 'designation',
         'qualification', 'experience_years', 'license_number', 'previous_workplace',
         'memberships', 'profile_photo_path', 'cv_path', 'nid_path',
@@ -25,6 +25,7 @@ class Employee extends Model
     public function experiences(): HasMany { return $this->hasMany(EmployeeExperience::class); }
     public function department(): BelongsTo { return $this->belongsTo(Dept::class, 'dept_id'); }
     public function shift(): BelongsTo { return $this->belongsTo(Shift::class); }
+    public function user(): BelongsTo { return $this->belongsTo(User::class); }
     public function creator(): BelongsTo { return $this->belongsTo(User::class, 'created_by'); }
     public function editor(): BelongsTo { return $this->belongsTo(User::class, 'edited_by'); }
     public function deleter(): BelongsTo { return $this->belongsTo(User::class, 'deleted_by'); }
