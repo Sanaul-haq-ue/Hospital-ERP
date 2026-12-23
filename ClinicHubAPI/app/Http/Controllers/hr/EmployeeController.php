@@ -94,6 +94,7 @@ class EmployeeController extends Controller
             'designation' => 'required|string|max:150',
             'qualification' => 'nullable|string|max:255',
             'experience_years' => 'required|integer|min:0|max:100',
+            'employment_status' => ['required', 'integer', Rule::in([1, 2, 3, 4, 5, 6, 7])],
             'license_number' => 'nullable|string|max:100',
             'previous_workplace' => 'nullable|string|max:255',
             'memberships' => 'nullable|string|max:2000',
@@ -117,6 +118,9 @@ class EmployeeController extends Controller
             'experience.*.currently_working' => 'nullable|boolean',
 
         ], [
+            'employment_status.required' => 'Select an employment status.',
+            'employment_status.integer' => 'The selected employment status is invalid.',
+            'employment_status.in' => 'Select a valid employment status.',
             'user_id.exists' => 'The selected user account is not active or does not exist.',
             'user_id.unique' => 'This user is already linked to an employee.',
         ]);
@@ -233,6 +237,7 @@ class EmployeeController extends Controller
             'designation' => 'required|string|max:150',
             'qualification' => 'nullable|string|max:255',
             'experience_years' => 'required|integer|min:0|max:100',
+            'employment_status' => ['required', 'integer', Rule::in([1, 2, 3, 4, 5, 6, 7])],
             'license_number' => 'nullable|string|max:100',
             'previous_workplace' => 'nullable|string|max:255',
             'memberships' => 'nullable|string|max:2000',
@@ -244,6 +249,9 @@ class EmployeeController extends Controller
             'education' => 'nullable|array','education.*.degree' => 'nullable|string|max:255','education.*.institution' => 'nullable|string|max:255','education.*.year' => 'nullable|string|max:10','education.*.description' => 'nullable|string|max:2000',
             'experience' => 'nullable|array','experience.*.workplace' => 'nullable|string|max:255','experience.*.position' => 'nullable|string|max:255','experience.*.start_date' => 'nullable|date','experience.*.end_date' => 'nullable|date','experience.*.currently_working' => 'nullable|boolean',
         ], [
+            'employment_status.required' => 'Select an employment status.',
+            'employment_status.integer' => 'The selected employment status is invalid.',
+            'employment_status.in' => 'Select a valid employment status.',
             'user_id.exists' => 'The selected user account is not active or does not exist.',
             'user_id.unique' => 'This user is already linked to another employee.',
         ]);

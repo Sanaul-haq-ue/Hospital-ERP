@@ -2,6 +2,7 @@
 
 namespace App\Models\leave;
 
+use App\Models\hr\Employee;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -18,7 +19,7 @@ class LeaveApply extends Model
         'submission_key',
         'submission_fingerprint',
         'application_id',
-        'user_id',
+        'employee_id',
         'leave_type_id',
         'duration_scheme',
         'start_date',
@@ -46,9 +47,9 @@ class LeaveApply extends Model
         ];
     }
 
-    public function user(): BelongsTo
+    public function employee(): BelongsTo
     {
-        return $this->belongsTo(User::class);
+        return $this->belongsTo(Employee::class);
     }
 
     public function leaveType(): BelongsTo

@@ -10,8 +10,12 @@ use App\Http\Controllers\Administration\PermissionController;
 use App\Http\Controllers\hr\DeptController;
 use App\Http\Controllers\hr\EmployeeController;
 use App\Http\Controllers\hr\ShiftController;
+
 use App\Http\Controllers\appointment\ConfigurationController;
 use App\Http\Controllers\appointment\AppointmentTypeController;
+use App\Http\Controllers\appointment\PatientController;
+use App\Http\Controllers\appointment\AppointmentController;
+
 use App\Http\Controllers\leave\TypePoliciesController;
 use App\Http\Controllers\leave\LeaveApplyController;
 
@@ -34,6 +38,7 @@ Route::middleware('auth:sanctum')->group(function(){
         Route::get('/user-view',[AuthController::class,'index']);
         Route::post('/logout',[AuthController::class,'logout']);
 
+        Route::get('/leave-apply/employee-link-status', [LeaveApplyController::class, 'employeeLinkStatus']);
         Route::get('/roles',[RoleController::class,'index']);
 
         Route::get('/permissions/roles', [PermissionController::class,'roles']);
@@ -48,6 +53,9 @@ Route::middleware('auth:sanctum')->group(function(){
         Route::get('/shifts/employee-options', [ShiftController::class, 'employeeOptions']);
 
         Route::get('/appointment-types', [AppointmentTypeController::class, 'index']);
+        Route::get('/appointment/patients/search', [PatientController::class, 'search']);
+        Route::get('/appointment/doctor/get', [AppointmentController::class, 'getDoctors']);
+        Route::get('/appointment/information', [AppointmentController::class, 'getInformation']);
 
         Route::get('/configurations', [ConfigurationController::class, 'index']);
         Route::get('/leave-types', [TypePoliciesController::class, 'index']);
@@ -97,6 +105,7 @@ Route::middleware('auth:sanctum')->group(function(){
         Route::post('/leave-apply/{applicationId}/update', [LeaveApplyController::class, 'update']);
         Route::post('/leave-apply/{applicationId}/cancel-request', [LeaveApplyController::class, 'requestCancellation']);
 
+        Route::post('/appointment/patient-store', [PatientController::class, 'store']);
 
     });
 

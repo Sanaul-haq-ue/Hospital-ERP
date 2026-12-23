@@ -70,16 +70,43 @@ const getLocalDateString = (date = new Date()) => [
     String(date.getDate()).padStart(2, '0'),
 ].join('-')
 
-const formatLeaveDays = (application) => {
+const getLeaveDayCount = (application) => {
     if (application.duration_scheme === 'first-half' || application.duration_scheme === 'last-half') {
-        return '0.5 Day'
+        return 0.5
     }
 
     const start = new Date(`${application.start_date}T00:00:00Z`)
     const end = new Date(`${application.end_date}T00:00:00Z`)
-    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return '—'
+    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return null
 
-    const days = Math.round((end.getTime() - start.getTime()) / 86400000) + 1
+    return Math.round((end.getTime() - start.getTime()) / 86400000) + 1
+}
+
+const getLeaveDayCountInYear = (application, year) => {
+    if (application.duration_scheme === 'first-half' || application.duration_scheme === 'last-half') {
+        return application.start_date?.startsWith(`${year}-`) ? 0.5 : 0
+    }
+
+    const start = new Date(`${application.start_date}T00:00:00Z`)
+    const end = new Date(`${application.end_date}T00:00:00Z`)
+    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return null
+
+    const yearStart = Date.UTC(year, 0, 1)
+    const yearEnd = Date.UTC(year, 11, 31)
+    const firstLeaveDay = Math.max(start.getTime(), yearStart)
+    const lastLeaveDay = Math.min(end.getTime(), yearEnd)
+    if (lastLeaveDay < firstLeaveDay) return 0
+
+    return Math.floor((lastLeaveDay - firstLeaveDay) / 86400000) + 1
+}
+
+const formatDayCount = (days) => new Intl.NumberFormat('en-US', {
+    maximumFractionDigits: 2,
+}).format(days)
+
+const formatLeaveDays = (application) => {
+    const days = getLeaveDayCount(application)
+    if (days === null) return '—'
     return `${days} ${days === 1 ? 'Day' : 'Days'}`
 }
 
@@ -177,6 +204,8 @@ const getLeaveTypeBadgeClass = (name = '') => {
 }
 
 export default function ApplyForLeave() {
+    const [employeeLinkStatus, setEmployeeLinkStatus] = useState('checking')
+    const [employeeLinkError, setEmployeeLinkError] = useState('')
     const [leaveTypes, setLeaveTypes] = useState([])
     const [leaveTypesLoading, setLeaveTypesLoading] = useState(true)
     const [leaveTypesError, setLeaveTypesError] = useState('')
@@ -214,6 +243,17 @@ export default function ApplyForLeave() {
     const [isSubmitting, setIsSubmitting] = useState(false)
     const nextAttachmentId = useRef(0)
     const submissionKeyRef = useRef('')
+
+    const currentYear = String(new Date().getFullYear())
+    const currentYearApplications = leaveApplications.filter((application) => (
+        String(application.application_id || '').startsWith(`${currentYear}-`)
+    ))
+    const countApplicationsByStatus = (status) => currentYearApplications.filter(
+        (application) => normalizeStatus(application.status) === status
+    ).length
+    const formatApplicationSummaryValue = (value) => (
+        leaveApplicationsLoading ? '...' : leaveApplicationsError ? '—' : value
+    )
 
     const normalizedApplicationIdSearch = applicationIdSearch.trim().toLowerCase()
     const filteredLeaveApplications = leaveApplications.filter((application) => {
@@ -253,7 +293,7 @@ export default function ApplyForLeave() {
     const retainedEditAttachmentCount = existingEditAttachments.filter(
         (attachment) => !removedEditAttachmentNumbers.includes(attachment.number)
     ).length
-    const selectedApplicantName = [
+    const selectedApplicantName = selectedLeaveApplication?.employee?.full_name || [
         selectedLeaveApplication?.user?.first_name,
         selectedLeaveApplication?.user?.last_name,
     ].filter(Boolean).join(' ') || 'Applicant'
@@ -358,46 +398,72 @@ export default function ApplyForLeave() {
     useEffect(() => {
         let isCurrent = true
 
-        api.get('/leave-types')
-            .then((response) => {
-                if (isCurrent) setLeaveTypes(response.data)
-            })
-            .catch((error) => {
-                if (isCurrent) {
-                    setLeaveTypesError(error.response?.data?.message || 'Could not load active leave types.')
+        const loadPageData = async () => {
+            try {
+                const response = await api.get('/leave-apply/employee-link-status')
+                const status = response.data.status
+                if (!['linked', 'not_linked', 'multiple_employees'].includes(status)) {
+                    throw new Error('Could not verify your employee profile. Refresh this page or contact HR.')
                 }
-            })
-            .finally(() => {
-                if (isCurrent) setLeaveTypesLoading(false)
-            })
 
-        fetchLeaveApplications()
-            .then((response) => {
+                if (!isCurrent) return
+                setEmployeeLinkStatus(status)
+                if (status !== 'linked') return
+            } catch (error) {
                 if (isCurrent) {
-                    setLeaveApplications(response.data)
-                    setCurrentPage(1)
+                    setEmployeeLinkError(
+                        error.response?.data?.message
+                        || error.message
+                        || 'Could not verify your employee profile. Refresh this page or contact HR.'
+                    )
+                    setEmployeeLinkStatus('error')
                 }
-            })
-            .catch((error) => {
-                if (isCurrent) {
-                    const message = error.response?.data?.message || 'Could not load leave applications.'
-                    setLeaveApplicationsError(message)
-                    toast.error(message)
-                }
-            })
-            .finally(() => {
-                if (isCurrent) setLeaveApplicationsLoading(false)
-            })
+                return
+            }
 
-        fetchLeaveApplicationYears()
-            .then((response) => {
-                if (isCurrent) setLeaveYears(response.data.map(String))
-            })
-            .catch((error) => {
-                if (isCurrent) {
-                    toast.error(error.response?.data?.message || 'Could not load leave application years.')
-                }
-            })
+            api.get('/leave-types')
+                .then((response) => {
+                    if (isCurrent) setLeaveTypes(response.data)
+                })
+                .catch((error) => {
+                    if (isCurrent) {
+                        setLeaveTypesError(error.response?.data?.message || 'Could not load active leave types.')
+                    }
+                })
+                .finally(() => {
+                    if (isCurrent) setLeaveTypesLoading(false)
+                })
+
+            fetchLeaveApplications()
+                .then((response) => {
+                    if (isCurrent) {
+                        setLeaveApplications(response.data)
+                        setCurrentPage(1)
+                    }
+                })
+                .catch((error) => {
+                    if (isCurrent) {
+                        const message = error.response?.data?.message || 'Could not load leave applications.'
+                        setLeaveApplicationsError(message)
+                        toast.error(message)
+                    }
+                })
+                .finally(() => {
+                    if (isCurrent) setLeaveApplicationsLoading(false)
+                })
+
+            fetchLeaveApplicationYears()
+                .then((response) => {
+                    if (isCurrent) setLeaveYears(response.data.map(String))
+                })
+                .catch((error) => {
+                    if (isCurrent) {
+                        toast.error(error.response?.data?.message || 'Could not load leave application years.')
+                    }
+                })
+        }
+
+        loadPageData()
 
         return () => {
             isCurrent = false
@@ -415,19 +481,6 @@ export default function ApplyForLeave() {
     }, [])
 
     useEffect(() => {
-        if (!selectedLeaveApplication) return
-
-        const modalElement = document.getElementById('leaveApplicationDetailsModal')
-        const Modal = window.bootstrap?.Modal
-        if (!modalElement || !Modal) {
-            toast.error('Could not open application details. Please refresh the page.')
-            return
-        }
-
-        Modal.getOrCreateInstance(modalElement).show()
-    }, [selectedLeaveApplication])
-
-    useEffect(() => {
         const modalElement = document.getElementById('editModal')
         if (!modalElement) return undefined
 
@@ -443,18 +496,21 @@ export default function ApplyForLeave() {
         return () => modalElement.removeEventListener('hidden.bs.modal', clearApplicationToEdit)
     }, [])
 
-    useEffect(() => {
-        if (!leaveApplicationToEdit) return
-
-        const modalElement = document.getElementById('editModal')
+    const showModal = (modalId, errorMessage) => {
+        const modalElement = document.getElementById(modalId)
         const Modal = window.bootstrap?.Modal
         if (!modalElement || !Modal) {
-            toast.error('Could not open this leave application. Please refresh the page.')
+            toast.error(`${errorMessage} Please refresh the page.`)
             return
         }
 
         Modal.getOrCreateInstance(modalElement).show()
-    }, [leaveApplicationToEdit])
+    }
+
+    const handleOpenLeaveApplicationDetails = (application) => {
+        setSelectedLeaveApplication(application)
+        showModal('leaveApplicationDetailsModal', 'Could not open application details.')
+    }
 
     const addAttachments = (fileList, options = {}) => {
         const currentAttachments = options.currentAttachments || attachments
@@ -591,6 +647,7 @@ export default function ApplyForLeave() {
         setEditAttachments([])
         setRemovedEditAttachmentNumbers([])
         setEditClientErrors({})
+        showModal('editModal', 'Could not open this leave application.')
     }
 
     const validateEditForm = () => {
@@ -840,6 +897,36 @@ export default function ApplyForLeave() {
     }
 
 
+    if (employeeLinkStatus !== 'linked') {
+        const linkStatusCopy = {
+            checking: {
+                title: 'Checking employee profile',
+                message: 'We are confirming that your account is linked to an employee record.',
+            },
+            not_linked: {
+                title: 'Employee profile not linked',
+                message: 'This account is not linked to an employee record. Contact HR to link your account before submitting a leave application.',
+            },
+            multiple_employees: {
+                title: 'Employee profile needs correction',
+                message: 'More than one employee record is linked to your account. Contact HR or IT to correct the duplicate links before submitting a leave application.',
+            },
+            error: {
+                title: 'Could not verify employee profile',
+                message: employeeLinkError || 'Refresh this page or contact HR if the problem continues.',
+            },
+        }[employeeLinkStatus]
+
+        return (
+            <section className="card al-card shadow-sm mb-4" aria-live="polite">
+                <div className="card-body p-4">
+                    <h1 className="page-title">{linkStatusCopy.title}</h1>
+                    <p className="page-subtitle mb-0">{linkStatusCopy.message}</p>
+                </div>
+            </section>
+        )
+    }
+
     return (
         <>
 
@@ -882,8 +969,8 @@ export default function ApplyForLeave() {
                                     <span className="material-symbols-outlined">description</span>
                                 </div>
                             </div>
-                            <p className="metric-value">14</p>
-                            <p className="metric-sub mb-0">Fiscal Year 2025</p>
+                            <p className="metric-value">{formatApplicationSummaryValue(currentYearApplications.length)}</p>
+                            <p className="metric-sub mb-0">Applications in {currentYear}</p>
                         </div>
                     </div>
 
@@ -897,7 +984,7 @@ export default function ApplyForLeave() {
                                 </div>
                             </div>
                             <div className="d-flex align-items-baseline gap-2">
-                                <p className="metric-value mb-0">2</p>
+                                <p className="metric-value mb-0">{formatApplicationSummaryValue(countApplicationsByStatus('pending'))}</p>
                                 <span className="badge-metric badge-metric--amber">In Review</span>
                             </div>
                             <p className="metric-sub mt-1 mb-0">Awaiting HOD / HR approval</p>
@@ -914,7 +1001,7 @@ export default function ApplyForLeave() {
                                 </div>
                             </div>
                             <div className="d-flex align-items-baseline gap-2">
-                                <p className="metric-value mb-0">9</p>
+                                <p className="metric-value mb-0">{formatApplicationSummaryValue(countApplicationsByStatus('approved'))}</p>
                                 <span className="badge-metric badge-metric--emerald">Confirmed</span>
                             </div>
                             <p className="metric-sub mt-1 mb-0">Active on clinical rota</p>
@@ -931,7 +1018,7 @@ export default function ApplyForLeave() {
                                 </div>
                             </div>
                             <div className="d-flex align-items-baseline gap-2">
-                                <p className="metric-value mb-0">2</p>
+                                <p className="metric-value mb-0">{formatApplicationSummaryValue(countApplicationsByStatus('rejected'))}</p>
                                 <span className="badge-metric badge-metric--rose">Declined</span>
                             </div>
                             <p className="metric-sub mt-1 mb-0">View notes to re-apply</p>
@@ -948,7 +1035,7 @@ export default function ApplyForLeave() {
                                 </div>
                             </div>
                             <div className="d-flex align-items-baseline gap-2">
-                                <p className="metric-value mb-0">1</p>
+                                <p className="metric-value mb-0">{formatApplicationSummaryValue(countApplicationsByStatus('cancelled'))}</p>
                                 <span className="badge-metric badge-metric--slate">Withdrawn</span>
                             </div>
                             <p className="metric-sub mt-1 mb-0">Voluntarily cancelled</p>
@@ -958,95 +1045,71 @@ export default function ApplyForLeave() {
                 </div>
             </section>
 
-            {/* <!-- Leave balance cards --> */}
-            <section aria-label="Leave balance summary" className="row row-cols-1 row-cols-sm-2 row-cols-xl-4 g-3 mb-4">
-                <div className="col">
-                    <div className="card al-card al-card-hover shadow-sm h-100">
-                        <div className="card-body">
-                            <div className="d-flex align-items-center justify-content-between mb-2">
-                                <span className="al-kpi-label">Annual Leave</span>
-                                <span className="al-icon-chip al-chip-primary"><span className="material-symbols-outlined al-icon-md">flight_takeoff</span></span>
-                            </div>
-                            <div className="d-flex align-items-baseline justify-content-between gap-2 mb-1">
-                                <span className="fs-3 fw-bold al-text-strong">10 <span className="small fw-normal al-text-outline">Days Left</span></span>
-                                <span className="font-mono small text-on-surface-variant-tok fw-medium">14 / 24 Used</span>
-                            </div>
-                            <div className="progress al-progress mt-2" role="progressbar" aria-label="Annual leave used" aria-valuenow="58" aria-valuemin="0" aria-valuemax="100">
-                                <div className="progress-bar al-fill-primary al-pct-58"></div>
-                            </div>
-                            <div className="d-flex justify-content-between mt-2 al-text-2xs al-text-outline">
-                                <span>58% utilized</span>
-                                <span className="al-text-primary fw-medium">Valid thru Dec 2025</span>
-                            </div>
-                        </div>
-                    </div>
-                </div>
+            <section aria-label="Annual leave entitlement" className="mb-4">
+                <h2 className="table-section-title mb-3">Annual leave entitlement</h2>
+                <p className="page-subtitle">
+                    Pending and approved leave days are counted against this year’s entitlement.
+                </p>
+                {leaveApplicationsLoading || leaveTypesLoading ? (
+                    <p className="page-subtitle">Loading your leave summaries...</p>
+                ) : leaveApplicationsError ? (
+                    <p className="text-danger" role="alert">{leaveApplicationsError}</p>
+                ) : leaveTypesError ? (
+                    <p className="text-danger" role="alert">{leaveTypesError}</p>
+                ) : leaveTypes.length === 0 ? (
+                    <p className="page-subtitle">No leave types are available.</p>
+                ) : (
+                    <div className="row row-cols-1 row-cols-sm-2 row-cols-xl-4 g-3">
+                        {leaveTypes.map((leaveType) => {
+                            const entitlement = leaveType.annual_entitlement
+                            const entitlementValue = Number(entitlement)
+                            const hasEntitlement = entitlement !== null
+                                && entitlement !== undefined
+                                && entitlement !== ''
+                                && Number.isFinite(entitlementValue)
+                            const usedDays = leaveApplications.reduce((total, application) => {
+                                const status = normalizeStatus(application.status)
+                                if (
+                                    String(application.leave_type_id) !== String(leaveType.id)
+                                    || !['pending', 'approved'].includes(status)
+                                ) {
+                                    return total
+                                }
 
-                <div className="col">
-                    <div className="card al-card al-card-hover shadow-sm h-100">
-                        <div className="card-body">
-                            <div className="d-flex align-items-center justify-content-between mb-2">
-                                <span className="al-kpi-label">Casual Leave</span>
-                                <span className="al-icon-chip al-chip-neutral"><span className="material-symbols-outlined al-icon-md">event_available</span></span>
-                            </div>
-                            <div className="d-flex align-items-baseline justify-content-between gap-2 mb-1">
-                                <span className="fs-3 fw-bold al-text-strong">6 <span className="small fw-normal al-text-outline">Days Left</span></span>
-                                <span className="font-mono small text-on-surface-variant-tok fw-medium">4 / 10 Used</span>
-                            </div>
-                            <div className="progress al-progress mt-2" role="progressbar" aria-label="Casual leave used" aria-valuenow="40" aria-valuemin="0" aria-valuemax="100">
-                                <div className="progress-bar al-fill-secondary al-pct-40"></div>
-                            </div>
-                            <div className="d-flex justify-content-between mt-2 al-text-2xs al-text-outline">
-                                <span>40% utilized</span>
-                                <span className="al-text-secondary fw-medium">Short notice eligible</span>
-                            </div>
-                        </div>
-                    </div>
-                </div>
+                                const leaveDays = getLeaveDayCountInYear(application, Number(currentYear))
+                                return leaveDays === null ? total : total + leaveDays
+                            }, 0)
+                            const remainingDays = hasEntitlement
+                                ? Math.max(0, entitlementValue - usedDays)
+                                : null
 
-                <div className="col">
-                    <div className="card al-card al-card-hover shadow-sm h-100">
-                        <div className="card-body">
-                            <div className="d-flex align-items-center justify-content-between mb-2">
-                                <span className="al-kpi-label">Sick Leave</span>
-                                <span className="al-icon-chip al-chip-tertiary"><span className="material-symbols-outlined al-icon-md">healing</span></span>
-                            </div>
-                            <div className="d-flex align-items-baseline justify-content-between gap-2 mb-1">
-                                <span className="fs-3 fw-bold al-text-strong">11 <span className="small fw-normal al-text-outline">Days Left</span></span>
-                                <span className="font-mono small text-on-surface-variant-tok fw-medium">3 / 14 Used</span>
-                            </div>
-                            <div className="progress al-progress mt-2" role="progressbar" aria-label="Sick leave used" aria-valuenow="21" aria-valuemin="0" aria-valuemax="100">
-                                <div className="progress-bar al-fill-tertiary al-pct-21"></div>
-                            </div>
-                            <div className="d-flex justify-content-between mt-2 al-text-2xs al-text-outline">
-                                <span>21% utilized</span>
-                                <span className="al-text-tertiary fw-medium">Medical proof &gt; 2 days</span>
-                            </div>
-                        </div>
+                            return (
+                                <div className="col" key={leaveType.id}>
+                                    <div className="card al-card al-card-hover shadow-sm h-100">
+                                        <div className="card-body">
+                                            <span className={`badge-leave ${getLeaveTypeBadgeClass(leaveType.name)}`}>
+                                                {leaveType.name}
+                                            </span>
+                                            {hasEntitlement ? (
+                                                <>
+                                                    <p className="metric-value mt-3 mb-1">{formatDayCount(remainingDays)}</p>
+                                                    <p className="metric-sub mb-0">Days remaining in {currentYear}</p>
+                                                    <p className="metric-sub mb-0">
+                                                        {formatDayCount(usedDays)} of {formatDayCount(entitlementValue)} days used
+                                                    </p>
+                                                </>
+                                            ) : (
+                                                <p className="metric-sub mt-3 mb-0">
+                                                    Annual entitlement not set. Ask HR to configure it.
+                                                </p>
+                                            )}
+                                        </div>
+                                    </div>
+                                </div>
+                            )
+                        })}
                     </div>
-                </div>
-
-                <div className="col">
-                    <div className="card al-card al-card-hover shadow-sm h-100">
-                        <div className="card-body">
-                            <div className="d-flex align-items-center justify-content-between mb-2">
-                                <span className="al-kpi-label">Unpaid Leave</span>
-                                <span className="al-icon-chip al-chip-muted"><span className="material-symbols-outlined al-icon-md">hourglass_empty</span></span>
-                            </div>
-                            <div className="d-flex align-items-baseline justify-content-between gap-2 mb-1">
-                                <span className="fs-3 fw-bold al-text-strong">0 <span className="small fw-normal al-text-outline">Deducted</span></span>
-                                <span className="al-pill al-pill-neutral">Accrual-Free</span>
-                            </div>
-                            <div className="progress al-progress mt-2" role="progressbar" aria-label="Unpaid leave used" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100">
-                                <div className="progress-bar al-fill-outline al-pct-0"></div>
-                            </div>
-                            <div className="d-flex justify-content-between mt-2 al-text-2xs al-text-outline">
-                                <span>Requires HOD Approval</span>
-                                <span className="fw-medium">Special Category</span>
-                            </div>
-                        </div>
-                    </div>
-                </div>
+                )}
             </section>
 
             {/* <!-- 3. GUIDELINES BANNER --> */}
@@ -1282,7 +1345,7 @@ export default function ApplyForLeave() {
                                                     className="btn-tbl-view"
                                                     type="button"
                                                     title="View application details"
-                                                    onClick={() => setSelectedLeaveApplication(application)}
+                                                    onClick={() => handleOpenLeaveApplicationDetails(application)}
                                                 >
                                                     <span className="material-symbols-outlined">visibility</span>Details
                                                 </button>
@@ -1791,6 +1854,9 @@ export default function ApplyForLeave() {
                                         <strong>{selectedApplicantName}</strong>
                                         {selectedLeaveApplication.user?.email && (
                                             <span>{selectedLeaveApplication.user.email}</span>
+                                        )}
+                                        {selectedLeaveApplication.employee?.phone && (
+                                            <span>Phone: {selectedLeaveApplication.employee.phone}</span>
                                         )}
                                     </div>
                                     <p className="leave-letter-confirmation">

@@ -3,15 +3,17 @@
 namespace Tests\Feature;
 
 use App\Models\administration\Role;
+use App\Models\hr\Employee;
 use App\Models\leave\LeaveApply;
 use App\Models\leave\LeaveApplyStatusHistory;
 use App\Models\leave\LeaveType;
 use App\Models\User;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Filesystem\FilesystemAdapter;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Laravel\Sanctum\Sanctum;
 use Mockery;
@@ -32,12 +34,13 @@ class LeaveApplyStoreTest extends TestCase
             'username' => 'other-doctor',
             'password' => 'password',
         ]);
+        $otherEmployee = $this->createEmployeeForUser($otherUser);
 
         $application = LeaveApply::create([
             'submission_key' => '10000000-0000-4000-8000-000000000009',
             'submission_fingerprint' => str_repeat('a', 64),
             'application_id' => '2026-01',
-            'user_id' => $user->id,
+            'employee_id' => $this->employeeIdForUser($user),
             'leave_type_id' => $leaveType->id,
             'duration_scheme' => 'multiple-days',
             'start_date' => '2026-12-10',
@@ -67,7 +70,7 @@ class LeaveApplyStoreTest extends TestCase
             'submission_key' => '10000000-0000-4000-8000-000000000010',
             'submission_fingerprint' => str_repeat('b', 64),
             'application_id' => '2026-02',
-            'user_id' => $otherUser->id,
+            'employee_id' => $otherEmployee->id,
             'leave_type_id' => $leaveType->id,
             'duration_scheme' => 'single-day',
             'start_date' => '2026-12-15',
@@ -86,7 +89,10 @@ class LeaveApplyStoreTest extends TestCase
             ->assertJsonPath('0.application_id', '2026-01')
             ->assertJsonPath('0.reason', 'Family commitment.')
             ->assertJsonPath('0.attachment_count', 0)
+            ->assertJsonPath('0.employee.full_name', 'Test Doctor')
+            ->assertJsonPath('0.employee.phone', '01000000000')
             ->assertJsonPath('0.user.first_name', 'Test')
+            ->assertJsonPath('0.user.email', 'doctor@example.test')
             ->assertJsonPath('0.leave_type.name', 'Annual Leave')
             ->assertJsonPath('0.status_histories.0.status', 'pending')
             ->assertJsonPath('0.status_histories.0.actor.first_name', 'Test')
@@ -113,6 +119,7 @@ class LeaveApplyStoreTest extends TestCase
     {
         Storage::fake('local');
         [$user, $leaveType] = $this->createUserWithLeaveType();
+        $employeeId = $this->employeeIdForUser($user);
         Sanctum::actingAs($user);
 
         $response = $this->postJson('/api/leave-apply/store', [
@@ -132,8 +139,11 @@ class LeaveApplyStoreTest extends TestCase
         ]);
 
         $response->assertCreated()
-            ->assertJsonPath('user_id', $user->id)
-            ->assertJsonPath('application_id', now()->year . '-01')
+            ->assertJsonPath('employee_id', $employeeId)
+            ->assertJsonPath('employee.full_name', 'Test Doctor')
+            ->assertJsonPath('employee.phone', '01000000000')
+            ->assertJsonPath('user.email', 'doctor@example.test')
+            ->assertJsonPath('application_id', now()->year.'-01')
             ->assertJsonPath('attachment_count', 2)
             ->assertJsonPath('status', 'pending')
             ->assertJsonPath('status_histories.0.status', 'pending')
@@ -141,21 +151,26 @@ class LeaveApplyStoreTest extends TestCase
             ->assertJsonPath('status_histories.0.actor.id', $user->id);
 
         $application = LeaveApply::firstOrFail();
+        $this->assertDatabaseHas('leave_applies', [
+            'id' => $application->id,
+            'employee_id' => $employeeId,
+        ]);
+        $this->assertFalse(Schema::hasColumn('leave_applies', 'user_id'));
         $this->assertSame('multiple-days', $application->duration_scheme);
         $this->assertSame('2026-12-10', $application->start_date->format('Y-m-d'));
         $this->assertSame('2026-12-12', $application->end_date->format('Y-m-d'));
         $this->assertNotNull($application->acknowledged_at);
         $this->assertCount(2, $application->attachments);
-        $this->assertSame(now()->year . '-01-01.pdf', basename($application->attachments[0]));
-        $this->assertSame(now()->year . '-01-02.jpg', basename($application->attachments[1]));
+        $this->assertSame(now()->year.'-01-01.pdf', basename($application->attachments[0]));
+        $this->assertSame(now()->year.'-01-02.jpg', basename($application->attachments[1]));
         $this->assertStringContainsString(
-            'assets/user/leave doucument/' . $user->id . '/',
+            'assets/user/leave doucument/'.$user->id.'/',
             $application->attachments[0]
         );
         Storage::disk('local')->assertExists($application->attachments[0]);
         Storage::disk('local')->assertExists($application->attachments[1]);
 
-        $this->get('/api/leave-apply/' . $application->application_id . '/attachments/1')
+        $this->get('/api/leave-apply/'.$application->application_id.'/attachments/1')
             ->assertOk();
 
         $otherUser = User::create([
@@ -166,10 +181,27 @@ class LeaveApplyStoreTest extends TestCase
             'username' => 'other-doctor',
             'password' => 'password',
         ]);
+        $this->createEmployeeForUser($otherUser);
         Sanctum::actingAs($otherUser);
 
-        $this->get('/api/leave-apply/' . $application->application_id . '/attachments/1')
+        $this->get('/api/leave-apply/'.$application->application_id.'/attachments/1')
             ->assertNotFound();
+    }
+
+    public function test_store_rejects_accounts_without_a_linked_employee(): void
+    {
+        [$user] = $this->createUserWithLeaveType();
+        Employee::query()
+            ->where('user_id', $user->id)
+            ->firstOrFail()
+            ->delete();
+        Sanctum::actingAs($user);
+
+        $this->postJson('/api/leave-apply/store', [])
+            ->assertForbidden()
+            ->assertJsonPath('message', 'Your account is not linked to an employee record.');
+
+        $this->assertDatabaseCount('leave_applies', 0);
     }
 
     public function test_non_multiple_day_application_requires_matching_dates(): void
@@ -289,7 +321,7 @@ class LeaveApplyStoreTest extends TestCase
             'submission_key' => '20000000-0000-4000-8000-000000000001',
             'submission_fingerprint' => str_repeat('c', 64),
             'application_id' => '2026-03',
-            'user_id' => $user->id,
+            'employee_id' => $this->employeeIdForUser($user),
             'leave_type_id' => $leaveType->id,
             'duration_scheme' => 'single-day',
             'start_date' => '2026-12-10',
@@ -307,12 +339,12 @@ class LeaveApplyStoreTest extends TestCase
         ]);
         Sanctum::actingAs($user);
 
-        $this->postJson('/api/leave-apply/' . $application->application_id . '/cancel-request', [
+        $this->postJson('/api/leave-apply/'.$application->application_id.'/cancel-request', [
             'reason' => '   ',
         ])->assertUnprocessable()
             ->assertJsonValidationErrors('reason');
 
-        $this->postJson('/api/leave-apply/' . $application->application_id . '/cancel-request', [
+        $this->postJson('/api/leave-apply/'.$application->application_id.'/cancel-request', [
             'reason' => 'My plans have changed.',
         ])
             ->assertOk()
@@ -336,7 +368,7 @@ class LeaveApplyStoreTest extends TestCase
                 'submission_key' => '20000000-0000-4000-8000-000000000004',
                 'submission_fingerprint' => str_repeat('f', 64),
                 'application_id' => '2026-06',
-                'user_id' => $user->id,
+                'employee_id' => $this->employeeIdForUser($user),
                 'leave_type_id' => $leaveType->id,
                 'duration_scheme' => 'multiple-days',
                 'start_date' => '2026-12-10',
@@ -354,7 +386,7 @@ class LeaveApplyStoreTest extends TestCase
             ]);
             Sanctum::actingAs($user);
 
-            $this->postJson('/api/leave-apply/' . $application->application_id . '/cancel-request', [
+            $this->postJson('/api/leave-apply/'.$application->application_id.'/cancel-request', [
                 'reason' => 'My plans have changed.',
             ])
                 ->assertUnprocessable()
@@ -377,7 +409,7 @@ class LeaveApplyStoreTest extends TestCase
             'submission_key' => '20000000-0000-4000-8000-000000000002',
             'submission_fingerprint' => str_repeat('d', 64),
             'application_id' => '2026-04',
-            'user_id' => $user->id,
+            'employee_id' => $this->employeeIdForUser($user),
             'leave_type_id' => $leaveType->id,
             'duration_scheme' => 'single-day',
             'start_date' => '2026-12-10',
@@ -388,7 +420,7 @@ class LeaveApplyStoreTest extends TestCase
         ]);
         Sanctum::actingAs($user);
 
-        $this->postJson('/api/leave-apply/' . $application->application_id . '/cancel-request')
+        $this->postJson('/api/leave-apply/'.$application->application_id.'/cancel-request')
             ->assertOk()
             ->assertJsonPath('status', 'cancelled')
             ->assertJsonPath('status_histories.0.status', 'cancelled')
@@ -412,11 +444,12 @@ class LeaveApplyStoreTest extends TestCase
             'username' => 'other-doctor',
             'password' => 'password',
         ]);
+        $this->createEmployeeForUser($otherUser);
         $application = LeaveApply::create([
             'submission_key' => '20000000-0000-4000-8000-000000000003',
             'submission_fingerprint' => str_repeat('e', 64),
             'application_id' => '2026-05',
-            'user_id' => $owner->id,
+            'employee_id' => $this->employeeIdForUser($owner),
             'leave_type_id' => $leaveType->id,
             'duration_scheme' => 'single-day',
             'start_date' => '2026-12-10',
@@ -427,7 +460,7 @@ class LeaveApplyStoreTest extends TestCase
         ]);
         Sanctum::actingAs($otherUser);
 
-        $this->postJson('/api/leave-apply/' . $application->application_id . '/cancel-request', [
+        $this->postJson('/api/leave-apply/'.$application->application_id.'/cancel-request', [
             'reason' => 'Trying to access another application.',
         ])->assertNotFound();
 
@@ -442,8 +475,8 @@ class LeaveApplyStoreTest extends TestCase
         [$user, $leaveType] = $this->createUserWithLeaveType();
         Sanctum::actingAs($user);
 
-        $firstPath = 'assets/user/leave doucument/' . $user->id . '/' . now()->year . '-01-01.pdf';
-        $secondPath = 'assets/user/leave doucument/' . $user->id . '/' . now()->year . '-01-02.jpg';
+        $firstPath = 'assets/user/leave doucument/'.$user->id.'/'.now()->year.'-01-01.pdf';
+        $secondPath = 'assets/user/leave doucument/'.$user->id.'/'.now()->year.'-01-02.jpg';
         $disk = Mockery::mock(FilesystemAdapter::class);
         $disk->shouldReceive('putFileAs')
             ->twice()
@@ -479,10 +512,10 @@ class LeaveApplyStoreTest extends TestCase
     {
         Storage::fake('local');
         [$user, $leaveType] = $this->createUserWithLeaveType();
-        $directory = 'assets/user/leave doucument/' . $user->id;
-        $applicationId = now()->year . '-11';
-        $removedPath = $directory . '/' . $applicationId . '-01.pdf';
-        $retainedPath = $directory . '/' . $applicationId . '-02.jpg';
+        $directory = 'assets/user/leave doucument/'.$user->id;
+        $applicationId = now()->year.'-11';
+        $removedPath = $directory.'/'.$applicationId.'-01.pdf';
+        $retainedPath = $directory.'/'.$applicationId.'-02.jpg';
         Storage::disk('local')->put($removedPath, 'old document');
         Storage::disk('local')->put($retainedPath, 'retained document');
 
@@ -490,7 +523,7 @@ class LeaveApplyStoreTest extends TestCase
             'submission_key' => '10000000-0000-4000-8000-000000000011',
             'submission_fingerprint' => str_repeat('c', 64),
             'application_id' => $applicationId,
-            'user_id' => $user->id,
+            'employee_id' => $this->employeeIdForUser($user),
             'leave_type_id' => $leaveType->id,
             'duration_scheme' => 'single-day',
             'start_date' => '2026-12-10',
@@ -503,7 +536,7 @@ class LeaveApplyStoreTest extends TestCase
         ]);
         Sanctum::actingAs($user);
 
-        $this->postJson('/api/leave-apply/' . $application->application_id . '/update', [
+        $this->postJson('/api/leave-apply/'.$application->application_id.'/update', [
             'leave_type_id' => $leaveType->id,
             'duration_scheme' => 'multiple-days',
             'start_date' => '2026-12-12',
@@ -524,7 +557,7 @@ class LeaveApplyStoreTest extends TestCase
             ->assertJsonPath('alternate_address', 'Updated address')
             ->assertJsonPath('attachment_count', 2)
             ->assertJsonPath('attachment_files.0.name', basename($retainedPath))
-            ->assertJsonPath('attachment_files.1.name', $applicationId . '-03.pdf');
+            ->assertJsonPath('attachment_files.1.name', $applicationId.'-03.pdf');
 
         $updatedApplication = $application->fresh();
         $this->assertSame('pending', $updatedApplication->status);
@@ -535,7 +568,7 @@ class LeaveApplyStoreTest extends TestCase
         Storage::disk('local')->assertMissing($removedPath);
         Storage::disk('local')->assertExists($retainedPath);
         Storage::disk('local')->assertExists($updatedApplication->attachments[1]);
-        $this->assertSame($directory . '/' . $applicationId . '-03.pdf', $updatedApplication->attachments[1]);
+        $this->assertSame($directory.'/'.$applicationId.'-03.pdf', $updatedApplication->attachments[1]);
         $this->assertCount(2, Storage::disk('local')->allFiles());
     }
 
@@ -546,8 +579,8 @@ class LeaveApplyStoreTest extends TestCase
         $application = LeaveApply::create([
             'submission_key' => '10000000-0000-4000-8000-000000000012',
             'submission_fingerprint' => str_repeat('d', 64),
-            'application_id' => now()->year . '-12',
-            'user_id' => $user->id,
+            'application_id' => now()->year.'-12',
+            'employee_id' => $this->employeeIdForUser($user),
             'leave_type_id' => $leaveType->id,
             'duration_scheme' => 'single-day',
             'start_date' => '2026-12-10',
@@ -559,7 +592,7 @@ class LeaveApplyStoreTest extends TestCase
         ]);
         Sanctum::actingAs($user);
 
-        $this->postJson('/api/leave-apply/' . $application->application_id . '/update', [
+        $this->postJson('/api/leave-apply/'.$application->application_id.'/update', [
             'leave_type_id' => $leaveType->id,
             'duration_scheme' => 'single-day',
             'start_date' => '2026-12-11',
@@ -584,8 +617,8 @@ class LeaveApplyStoreTest extends TestCase
         $application = LeaveApply::create([
             'submission_key' => '10000000-0000-4000-8000-000000000014',
             'submission_fingerprint' => str_repeat('f', 64),
-            'application_id' => now()->year . '-14',
-            'user_id' => $user->id,
+            'application_id' => now()->year.'-14',
+            'employee_id' => $this->employeeIdForUser($user),
             'leave_type_id' => $leaveType->id,
             'duration_scheme' => 'single-day',
             'start_date' => '2026-12-10',
@@ -597,7 +630,7 @@ class LeaveApplyStoreTest extends TestCase
         ]);
         Sanctum::actingAs($user);
 
-        $this->postJson('/api/leave-apply/' . $application->application_id . '/update', [
+        $this->postJson('/api/leave-apply/'.$application->application_id.'/update', [
             'leave_type_id' => 999999,
             'duration_scheme' => 'invalid-scheme',
             'start_date' => '2026-12-11',
@@ -630,7 +663,7 @@ class LeaveApplyStoreTest extends TestCase
         [$user, $leaveType] = $this->createUserWithLeaveType();
         $paths = [];
         for ($number = 1; $number <= 4; $number++) {
-            $path = 'assets/user/leave doucument/' . $user->id . '/existing-' . $number . '.pdf';
+            $path = 'assets/user/leave doucument/'.$user->id.'/existing-'.$number.'.pdf';
             Storage::disk('local')->put($path, 'existing document');
             $paths[] = $path;
         }
@@ -638,8 +671,8 @@ class LeaveApplyStoreTest extends TestCase
         $application = LeaveApply::create([
             'submission_key' => '10000000-0000-4000-8000-000000000013',
             'submission_fingerprint' => str_repeat('e', 64),
-            'application_id' => now()->year . '-13',
-            'user_id' => $user->id,
+            'application_id' => now()->year.'-13',
+            'employee_id' => $this->employeeIdForUser($user),
             'leave_type_id' => $leaveType->id,
             'duration_scheme' => 'single-day',
             'start_date' => '2026-12-10',
@@ -652,7 +685,7 @@ class LeaveApplyStoreTest extends TestCase
         ]);
         Sanctum::actingAs($user);
 
-        $this->postJson('/api/leave-apply/' . $application->application_id . '/update', [
+        $this->postJson('/api/leave-apply/'.$application->application_id.'/update', [
             'leave_type_id' => $leaveType->id,
             'duration_scheme' => 'single-day',
             'start_date' => '2026-12-11',
@@ -689,6 +722,7 @@ class LeaveApplyStoreTest extends TestCase
             'username' => 'test-doctor',
             'password' => 'password',
         ]);
+        $this->createEmployeeForUser($user);
 
         $leaveType = LeaveType::create([
             'name' => 'Annual Leave',
@@ -700,5 +734,25 @@ class LeaveApplyStoreTest extends TestCase
         ]);
 
         return [$user, $leaveType];
+    }
+
+    private function createEmployeeForUser(User $user): Employee
+    {
+        return Employee::create([
+            'employee_code' => 'EMP-LEAVE-'.$user->id,
+            'full_name' => trim($user->first_name.' '.$user->last_name),
+            'gender' => 'other',
+            'phone' => '01000000000',
+            'email' => $user->email,
+            'user_id' => $user->id,
+            'designation' => 'Doctor',
+        ]);
+    }
+
+    private function employeeIdForUser(User $user): int
+    {
+        return (int) Employee::query()
+            ->where('user_id', $user->id)
+            ->value('id');
     }
 }

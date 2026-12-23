@@ -3,11 +3,12 @@
 namespace App\Http\Controllers\leave;
 
 use App\Http\Controllers\Controller;
+use App\Models\hr\Employee;
 use App\Models\leave\LeaveApply;
 use App\Models\User;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
@@ -18,7 +19,6 @@ use Throwable;
 
 class LeaveApplyController extends Controller
 {
-
     private function checkPermission(User $user, string $permission): void
     {
         if ($user->role_id === 1) {
@@ -30,28 +30,59 @@ class LeaveApplyController extends Controller
                 ->where('name', $permission)
                 ->exists();
 
-        if (!$hasPermission) {
+        if (! $hasPermission) {
             abort(403, 'You do not have permission to perform this action.');
         }
     }
-    
+
+    public function employeeLinkStatus(Request $request): JsonResponse
+    {
+        $employeeCount = Employee::query()
+            ->where('user_id', $request->user()->id)
+            ->count();
+
+        return response()->json([
+            'status' => match ($employeeCount) {
+                0 => 'not_linked',
+                1 => 'linked',
+                default => 'multiple_employees',
+            },
+            'employee_count' => $employeeCount,
+        ]);
+    }
+
+    private function employeeForUser(User $user): Employee
+    {
+        $employees = Employee::query()
+            ->where('user_id', $user->id)
+            ->limit(2)
+            ->get();
+
+        abort_if($employees->isEmpty(), 403, 'Your account is not linked to an employee record.');
+        abort_if($employees->count() > 1, 409, 'More than one employee record is linked to your account.');
+
+        return $employees->first();
+    }
+
     public function index(Request $request)
     {
         $this->checkPermission($request->user(), 'leaveApply.view');
+        $employee = $this->employeeForUser($request->user());
 
         return LeaveApply::query()
             ->with([
                 'leaveType:id,name',
-                'user:id,first_name,last_name,email',
+                'employee:id,full_name,phone,user_id',
+                'employee.user:id,first_name,last_name,email',
                 'statusHistories.actor:id,first_name,last_name,email',
             ])
-            ->where('user_id', $request->user()->id)
+            ->where('employee_id', $employee->id)
             ->whereNull('deleted_by')
             ->orderByDesc('created_at')
             ->get([
                 'id',
                 'application_id',
-                'user_id',
+                'employee_id',
                 'leave_type_id',
                 'duration_scheme',
                 'start_date',
@@ -83,11 +114,12 @@ class LeaveApplyController extends Controller
             'reason' => ['sometimes', 'nullable', 'string', 'max:1000'],
         ]);
         $validated = $validator->validate();
+        $employee = $this->employeeForUser($request->user());
 
-        $application = DB::transaction(function () use ($applicationId, $request, $validated) {
+        $application = DB::transaction(function () use ($applicationId, $request, $validated, $employee) {
             $application = LeaveApply::query()
                 ->where('application_id', $applicationId)
-                ->where('user_id', $request->user()->id)
+                ->where('employee_id', $employee->id)
                 ->whereNull('deleted_by')
                 ->lockForUpdate()
                 ->firstOrFail();
@@ -134,6 +166,7 @@ class LeaveApplyController extends Controller
     public function update(Request $request, string $applicationId): JsonResponse
     {
         $this->checkPermission($request->user(), 'leaveApply.edit');
+        $employee = $this->employeeForUser($request->user());
 
         $validator = Validator::make($request->all(), [
             'leave_type_id' => [
@@ -172,15 +205,15 @@ class LeaveApplyController extends Controller
             $application = DB::transaction(function () use (
                 $applicationId,
                 $newFiles,
-                $request,
                 $user,
+                $employee,
                 $validated,
                 &$storedFiles,
                 &$removedFiles
             ) {
                 $application = LeaveApply::query()
                     ->where('application_id', $applicationId)
-                    ->where('user_id', $user->id)
+                    ->where('employee_id', $employee->id)
                     ->whereNull('deleted_by')
                     ->lockForUpdate()
                     ->firstOrFail();
@@ -193,7 +226,7 @@ class LeaveApplyController extends Controller
                 $removeNames = $validated['remove_attachments'] ?? [];
                 $existingNames = array_map('basename', $existingFiles);
                 foreach ($removeNames as $name) {
-                    if (!in_array($name, $existingNames, true)) {
+                    if (! in_array($name, $existingNames, true)) {
                         throw ValidationException::withMessages([
                             'remove_attachments' => 'A selected supporting document no longer exists.',
                         ]);
@@ -217,11 +250,11 @@ class LeaveApplyController extends Controller
                 }
 
                 $newPaths = [];
-                $directory = 'assets/user/leave doucument/' . $user->id;
+                $directory = 'assets/user/leave doucument/'.$user->id;
                 $usedAttachmentNumbers = [];
                 foreach ($existingFiles as $existingPath) {
                     if (preg_match(
-                        '/^' . preg_quote($application->application_id, '/') . '-(\d+)\./',
+                        '/^'.preg_quote($application->application_id, '/').'-(\d+)\./',
                         basename($existingPath),
                         $matches
                     )) {
@@ -239,7 +272,7 @@ class LeaveApplyController extends Controller
                             $currentFileNumber,
                             $file->extension()
                         );
-                        $path = $directory . '/' . $filename;
+                        $path = $directory.'/'.$filename;
                     } while (
                         in_array($currentFileNumber, $usedAttachmentNumbers, true)
                         || in_array($path, $retainedFiles, true)
@@ -272,7 +305,7 @@ class LeaveApplyController extends Controller
             });
         } catch (Throwable $exception) {
             $cleanupSucceeded = $storedFiles === [] || Storage::disk('local')->delete($storedFiles);
-            if (!$cleanupSucceeded) {
+            if (! $cleanupSucceeded) {
                 $cleanupException = new RuntimeException(
                     'The failed update left supporting documents that could not be removed.',
                     0,
@@ -285,7 +318,7 @@ class LeaveApplyController extends Controller
             throw $exception;
         }
 
-        if ($removedFiles !== [] && !Storage::disk('local')->delete($removedFiles)) {
+        if ($removedFiles !== [] && ! Storage::disk('local')->delete($removedFiles)) {
             $cleanupException = new RuntimeException(
                 'The application was updated, but removed supporting documents could not be deleted.'
             );
@@ -299,15 +332,16 @@ class LeaveApplyController extends Controller
     public function downloadAttachment(Request $request, string $applicationId, int $attachmentNumber)
     {
         abort_if($attachmentNumber < 1 || $attachmentNumber > 4, 404);
+        $employee = $this->employeeForUser($request->user());
 
         $leaveApply = LeaveApply::query()
             ->where('application_id', $applicationId)
-            ->where('user_id', $request->user()->id)
+            ->where('employee_id', $employee->id)
             ->firstOrFail();
 
         $attachmentPath = $leaveApply->attachments[$attachmentNumber - 1] ?? null;
         abort_if(
-            !$attachmentPath || !Storage::disk('local')->exists($attachmentPath),
+            ! $attachmentPath || ! Storage::disk('local')->exists($attachmentPath),
             404
         );
 
@@ -317,6 +351,8 @@ class LeaveApplyController extends Controller
     public function store(Request $request)
     {
         $this->checkPermission($request->user(), 'leaveApply.create');
+        $user = $request->user();
+        $employee = $this->employeeForUser($user);
 
         $validator = Validator::make($request->all(), [
             'submission_key' => ['required', 'uuid'],
@@ -346,7 +382,6 @@ class LeaveApplyController extends Controller
         });
 
         $validated = $validator->validate();
-        $user = $request->user();
         $files = $request->file('attachments', []);
         $submissionKey = $validated['submission_key'];
         $submissionFingerprint = $this->submissionFingerprint($validated, $files, $user->id);
@@ -357,7 +392,7 @@ class LeaveApplyController extends Controller
         if ($existingSubmission) {
             return $this->respondToExistingSubmission(
                 $existingSubmission,
-                $user->id,
+                $employee->id,
                 $submissionFingerprint
             );
         }
@@ -372,6 +407,7 @@ class LeaveApplyController extends Controller
                 $submissionFingerprint,
                 $submissionKey,
                 $user,
+                $employee,
                 $validated,
                 &$storedFiles
             ) {
@@ -395,8 +431,8 @@ class LeaveApplyController extends Controller
 
                 foreach ($files as $index => $file) {
                     $filename = sprintf('%s-%02d.%s', $applicationId, $index + 1, $file->extension());
-                    $directory = 'assets/user/leave doucument/' . $user->id;
-                    $expectedPath = $directory . '/' . $filename;
+                    $directory = 'assets/user/leave doucument/'.$user->id;
+                    $expectedPath = $directory.'/'.$filename;
                     $storedFiles[] = $expectedPath;
                     $path = $file->storeAs($directory, $filename, 'local');
 
@@ -411,7 +447,7 @@ class LeaveApplyController extends Controller
                     'submission_key' => $submissionKey,
                     'submission_fingerprint' => $submissionFingerprint,
                     'application_id' => $applicationId,
-                    'user_id' => $user->id,
+                    'employee_id' => $employee->id,
                     'leave_type_id' => $validated['leave_type_id'],
                     'duration_scheme' => $validated['duration_scheme'],
                     'start_date' => $validated['start_date'],
@@ -435,7 +471,7 @@ class LeaveApplyController extends Controller
             });
         } catch (Throwable $exception) {
             $cleanupSucceeded = $storedFiles === [] || Storage::disk('local')->delete($storedFiles);
-            if (!$cleanupSucceeded) {
+            if (! $cleanupSucceeded) {
                 $cleanupException = new RuntimeException(
                     'The failed submission left supporting documents that could not be removed.',
                     0,
@@ -453,7 +489,7 @@ class LeaveApplyController extends Controller
                 if ($existingSubmission) {
                     return $this->respondToExistingSubmission(
                         $existingSubmission,
-                        $user->id,
+                        $employee->id,
                         $submissionFingerprint
                     );
                 }
@@ -469,9 +505,13 @@ class LeaveApplyController extends Controller
     {
         $application->loadMissing([
             'leaveType:id,name',
-            'user:id,first_name,last_name,email',
+            'employee:id,full_name,phone,user_id',
+            'employee.user:id,first_name,last_name,email',
             'statusHistories.actor:id,first_name,last_name,email',
         ]);
+        $employee = $application->employee;
+        $application->setRelation('user', $employee?->user);
+        $employee?->setVisible(['full_name', 'phone']);
         $attachments = array_values($application->attachments ?? []);
         $application->setAttribute('attachment_count', count($attachments));
         $application->setAttribute('attachment_files', array_map(
@@ -517,12 +557,12 @@ class LeaveApplyController extends Controller
 
     private function respondToExistingSubmission(
         LeaveApply $existingSubmission,
-        int $userId,
+        int $employeeId,
         string $submissionFingerprint
     ): JsonResponse {
         if (
-            (int) $existingSubmission->user_id !== $userId
-            || !hash_equals($existingSubmission->submission_fingerprint, $submissionFingerprint)
+            (int) $existingSubmission->employee_id !== $employeeId
+            || ! hash_equals($existingSubmission->submission_fingerprint, $submissionFingerprint)
         ) {
             return response()->json([
                 'message' => 'This submission key was already used for different application data.',

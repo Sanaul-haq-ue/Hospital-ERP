@@ -183,6 +183,7 @@ export default function Employee() {
             ["dept_id", "Please select a department."],
             ["designation", "Designation is required."],
             ["experience_years", "Experience years is required."],
+            ["employment_status", "Employment status is required."],
         ];
 
         const missingField = requiredFields.find(([field]) => !String(formData[field] ?? "").trim());
@@ -227,6 +228,13 @@ export default function Employee() {
         if (!selectedEmployee) return;
         const form = event.currentTarget;
         const data = new FormData(form);
+        if (!String(data.get('employment_status') ?? '').trim()) {
+            const message = 'Employment status is required.';
+            setErrors((current) => ({ ...current, employment_status: [message] }));
+            toast.error(message);
+            form.querySelector('[name="employment_status"]')?.focus();
+            return;
+        }
         data.set('dept_id', selectedDepartmentId);
         data.set('shift_id', selectedShiftId);
         data.set('user_id', selectedEditUserId);
@@ -405,7 +413,7 @@ export default function Employee() {
 
 
             {/* ADD Employee MODAL */}
-            <div className="modal fade" id="addEditModal" tabindex="-1" aria-labelledby="addEditModalTitle" aria-hidden="true">
+            <div className="modal fade" id="addEditModal" tabIndex="-1" aria-labelledby="addEditModalTitle" aria-hidden="true">
                 <div className="modal-dialog modal-dialog-centered modal-xl">
                     <div className="modal-content modal-content-tok" style={{ maxHeight: "90vh" }}>
                         <div className="modal-header-tok">
@@ -628,7 +636,20 @@ export default function Employee() {
                                             <label className="form-label-tok">BMDC / License Reg. No <span className="required-star">*</span></label>
                                             <input type="text" className="form-control-tok" name="license_number" placeholder="REG-123456" required />
                                         </div>
-
+                                        <div className="col-12 col-md-6 d-flex flex-column gap-1">
+                                            <label className="form-label-tok">Employment Status <span className="required-star">*</span></label>
+                                            <select className="form-select-tok" id="employmentStatus" name="employment_status" required>
+                                                <option value="">Select Employment Status</option>
+                                                <option value="1">Active</option>
+                                                <option value="2">Probation</option>
+                                                <option value="3">Notice Period</option>
+                                                <option value="4">Suspended</option>
+                                                <option value="5">Resigned</option>
+                                                <option value="6">Retired</option>
+                                                <option value="7">Deceased</option>
+                                            </select>
+                                            {getFieldError("employment_status") && <small className="text-danger" role="alert">{getFieldError("employment_status")}</small>}
+                                        </div>
                                         <div className="col-12 d-flex flex-column gap-1">
                                             <label className="form-label-tok">Memberships</label>
                                             <input type="text" className="form-control-tok" name="memberships" placeholder="e.g. AMA, ACP (comma separated)" />
@@ -843,6 +864,27 @@ export default function Employee() {
                                                     <input className="form-control-tok" name={name} defaultValue={selectedEmployee[name] ?? ''} type={name === 'experience_years' ? 'number' : 'text'} />
                                                 </div>
                                             )}
+                                        <div className="col-12 col-md-6 d-flex flex-column gap-1">
+                                            <label className="form-label-tok" htmlFor="editEmploymentStatus">Employment Status <span className="required-star">*</span></label>
+                                            <select
+                                                className="form-select-tok"
+                                                id="editEmploymentStatus"
+                                                name="employment_status"
+                                                defaultValue={String(selectedEmployee.employment_status ?? '')}
+                                                required
+                                                onChange={() => setErrors((current) => ({ ...current, employment_status: undefined }))}
+                                            >
+                                                <option value="">Select Employment Status</option>
+                                                <option value="1">Active</option>
+                                                <option value="2">Probation</option>
+                                                <option value="3">Notice Period</option>
+                                                <option value="4">Suspended</option>
+                                                <option value="5">Resigned</option>
+                                                <option value="6">Retired</option>
+                                                <option value="7">Deceased</option>
+                                            </select>
+                                            {getFieldError("employment_status") && <small className="text-danger" role="alert">{getFieldError("employment_status")}</small>}
+                                        </div>
                                     </div></section>
                                 <section className="form-section accent-secondary-fixed">
                                     <div className="d-flex align-items-center justify-content-between mb-md"><h4 className="form-section-title mb-0">Education</h4><button className="btn-tok btn-text-tok" type="button" onClick={() => addEntry(setEducationEntries)}><span className="material-symbols-outlined" style={{ fontSize: 18 }}>add</span> Add Education</button></div>
@@ -877,7 +919,7 @@ export default function Employee() {
             </div>
 
             {/* VIEW Employee MODAL */}
-            <div className="modal fade" id="viewModal" tabindex="-1" aria-labelledby="viewModalTitle" aria-hidden="true">
+            <div className="modal fade" id="viewModal" tabIndex="-1" aria-labelledby="viewModalTitle" aria-hidden="true">
                 <div className="modal-dialog modal-dialog-centered modal-lg">
                     <div className="modal-content modal-content-tok" style={{ maxHeight: "90vh" }}>
 
@@ -985,7 +1027,7 @@ export default function Employee() {
             </div>
 
             {/* DELETE CONFIRMATION MODAL */}
-            <div className="modal fade" id="deleteConfirmModal" tabindex="-1" aria-labelledby="deleteConfirmTitle" aria-hidden="true">
+            <div className="modal fade" id="deleteConfirmModal" tabIndex="-1" aria-labelledby="deleteConfirmTitle" aria-hidden="true">
                 <div className="modal-dialog modal-dialog-centered">
                     <div className="modal-content modal-content-tok">
                         <div className="p-lg text-center">

@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class ShiftDay extends Model
 {
-    protected $fillable = ['day', 'start_time', 'end_time', 'is_work_day'];
+    protected $fillable = ['shift_id', 'day', 'start_time', 'end_time', 'is_work_day'];
 
     protected function casts(): array
     {
@@ -16,6 +16,6 @@ class ShiftDay extends Model
 
     public function shift(): BelongsTo
     {
-        return $this->belongsTo(Shift::class, 'clinic_shift_id');
+        return $this->belongsTo(Shift::class, 'shift_id');
     }
 }

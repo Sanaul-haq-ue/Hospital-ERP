@@ -209,6 +209,7 @@ class EmployeeUserLinkTest extends TestCase
             'shift_id' => $shift->id,
             'designation' => 'Clinician',
             'experience_years' => 3,
+            'employment_status' => 1,
         ], $overrides);
     }
 }

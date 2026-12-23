@@ -18,7 +18,8 @@ class Employee extends Model
         'address', 'city', 'district', 'zip_code', 'bio', 'dept_id', 'designation',
         'qualification', 'experience_years', 'license_number', 'previous_workplace',
         'memberships', 'profile_photo_path', 'cv_path', 'nid_path',
-        'other_document_path', 'is_doctor', 'shift_id', 'created_by', 'edited_by', 'edited_at', 'deleted_by',
+        'other_document_path', 'is_doctor', 'shift_id', 'employment_status',
+        'created_by', 'edited_by', 'edited_at', 'deleted_by',
     ];
 
     public function educations(): HasMany { return $this->hasMany(EmployeeEducation::class); }
@@ -32,6 +33,10 @@ class Employee extends Model
 
     protected function casts(): array
     {
-        return ['edited_at' => 'datetime', 'is_doctor' => 'boolean'];
+        return [
+            'edited_at' => 'datetime',
+            'is_doctor' => 'boolean',
+            'employment_status' => 'integer',
+        ];
     }
 }
